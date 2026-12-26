@@ -1,0 +1,51 @@
+<!doctype html>
+<meta charset="utf-8"><title>Pose holes</title>
+<style>body{margin:0;background:#222;font:600 13px system-ui;color:#fff}canvas{display:block}</style>
+<canvas id="c"></canvas>
+<script type="module">
+// Contact sheet of every hole. ?pad=1.15&flip&skel&gems=0&copy
+// ?copy shows Copycat holes traced from a drawn silhouette of each pose.
+import { POSES, LEVELS, poseHole, holeFromMask, skeleton } from '/js/shapes.js';
+const q = new URLSearchParams(location.search);
+const pad = +(q.get('pad') || LEVELS.normal.pad), flip = q.has('flip'), calib = { cx: .5, feet: .93, h: .68 };
+const cols = 6, cw = 240, ch = 215;
+const c = document.getElementById('c'), g = c.getContext('2d');
+c.width = cols * cw; c.height = Math.ceil(POSES.length / cols) * ch;
+// A stand-in for a real player's mask.
+function silhouette(p) {
+  const o = new OffscreenCanvas(640, 360).getContext('2d', { willReadFrequently: true });
+  const s = skeleton(p, flip), u = calib.h * 3.6, P = ([x, y]) => [320 + x * u, calib.feet * 360 - y * u];
+  o.lineCap = o.lineJoin = 'round';
+  const line = (w, ...pts) => { o.lineWidth = w * u; o.beginPath(); pts.forEach((v, k) => k ? o.lineTo(...P(v)) : o.moveTo(...P(v))); o.stroke(); };
+  for (const a of s.arm) line(7, a.shoulder, a.elbow, a.wrist, a.hand);
+  for (const l of s.leg) line(9, l.hip, l.knee, l.ankle, l.toe);
+  o.beginPath(); s.torso.forEach((v, k) => k ? o.lineTo(...P(v)) : o.moveTo(...P(v))); o.fill();
+  o.beginPath(); o.arc(...P(s.head), 8 * u, 0, 7); o.fill();
+  const d = o.getImageData(0, 0, 640, 360).data;
+  return Uint8Array.from({ length: 640 * 360 }, (_, i) => d[i * 4 + 3] > 127 ? 1 : 0);
+}
+POSES.forEach((p, i) => {
+  const hole = q.has('copy') ? holeFromMask(silhouette(p), 640, 360, 1, { pad }) : poseHole(p, calib, { pad, flip });
+  g.save();
+  g.translate((i % cols) * cw, Math.floor(i / cols) * ch);
+  g.fillStyle = '#e8734a'; g.fillRect(2, 2, cw - 4, ch - 4);
+  g.beginPath(); g.rect(2, 2, cw - 4, ch - 4); g.clip();
+  const X = x => cw / 2 + (x - .5) * 320, Y = y => 8 + y * 180;
+  g.beginPath();
+  for (const loop of hole.contours) { loop.forEach(([x, y], k) => k ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y))); g.closePath(); }
+  g.fillStyle = '#141433'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke();
+  if (q.has('skel')) {
+    const s = skeleton(p, flip), u = calib.h * 1.8, P = ([x, y]) => [X(.5) + x * u, Y(calib.feet) - y * u];
+    const line = (...pts) => { g.beginPath(); pts.forEach((v, k) => k ? g.lineTo(...P(v)) : g.moveTo(...P(v))); g.stroke(); };
+    g.strokeStyle = '#8fd0ff'; g.lineWidth = 6 * u; g.lineCap = g.lineJoin = 'round';
+    for (const a of s.arm) line(a.shoulder, a.elbow, a.wrist, a.hand);
+    for (const l of s.leg) line(l.hip, l.knee, l.ankle, l.toe);
+    g.lineWidth = 16 * u; line([(s.torso[0][0] + s.torso[1][0]) / 2, (s.torso[0][1] + s.torso[1][1]) / 2 - 5], [(s.torso[2][0] + s.torso[3][0]) / 2, (s.torso[2][1] + s.torso[3][1]) / 2]);
+    g.fillStyle = '#8fd0ff'; g.beginPath(); g.arc(...P(s.head), 8 * u, 0, 7); g.fill();
+  }
+  if (q.get('gems') !== '0') for (const m of hole.gems) { g.fillStyle = '#ffd42a'; g.beginPath(); g.arc(X(m.x), Y(m.y), 4, 0, 7); g.fill(); }
+  g.fillStyle = '#fff'; g.fillText(`${p.emoji} ${p.name}  L${p.level}  ${hole.gems.length} gems`, 8, ch - 10);
+  g.restore();
+});
+document.title = 'ready';
+</script>

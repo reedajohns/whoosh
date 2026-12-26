@@ -1,0 +1,140 @@
+{
+ "hunters-play": {
+  "bpm": 140,
+  "seconds": 68.57142857142857,
+  "stems": [
+   "mid",
+   "high",
+   "base"
+  ]
+ },
+ "hunters-menu": {
+  "bpm": 94,
+  "seconds": 51.06383219954648,
+  "stems": [
+   "main"
+  ]
+ },
+ "hunters-results": {
+  "bpm": 130,
+  "seconds": 44.30768707482993,
+  "stems": [
+   "main"
+  ]
+ },
+ "neon-menu": {
+  "bpm": 112,
+  "seconds": 34.285714285714285,
+  "stems": [
+   "main"
+  ]
+ },
+ "neon-play": {
+  "bpm": 126,
+  "seconds": 60.95238095238095,
+  "stems": [
+   "mid",
+   "high",
+   "base"
+  ]
+ },
+ "neon-results": {
+  "bpm": 104,
+  "seconds": 36.92308390022676,
+  "stems": [
+   "main"
+  ]
+ },
+ "candy-menu": {
+  "bpm": 108,
+  "seconds": 35.55555555555556,
+  "stems": [
+   "main"
+  ]
+ },
+ "candy-play": {
+  "bpm": 132,
+  "seconds": 58.18181405895692,
+  "stems": [
+   "mid",
+   "high",
+   "base"
+  ]
+ },
+ "candy-results": {
+  "bpm": 116,
+  "seconds": 33.10344671201814,
+  "stems": [
+   "main"
+  ]
+ },
+ "winter-menu": {
+  "bpm": 96,
+  "seconds": 40.0,
+  "stems": [
+   "main"
+  ]
+ },
+ "space-menu": {
+  "bpm": 90,
+  "seconds": 42.666666666666664,
+  "stems": [
+   "main"
+  ]
+ },
+ "winter-play": {
+  "bpm": 124,
+  "seconds": 61.93548752834467,
+  "stems": [
+   "mid",
+   "high",
+   "base"
+  ]
+ },
+ "winter-results": {
+  "bpm": 108,
+  "seconds": 35.55555555555556,
+  "stems": [
+   "main"
+  ]
+ },
+ "space-play": {
+  "bpm": 122,
+  "seconds": 62.950816326530614,
+  "stems": [
+   "mid",
+   "high",
+   "base"
+  ]
+ },
+ "space-results": {
+  "bpm": 104,
+  "seconds": 36.92308390022676,
+  "stems": [
+   "main"
+  ]
+ },
+ "hawaii-menu": {
+  "bpm": 100,
+  "seconds": 38.4,
+  "stems": [
+   "main"
+  ]
+ },
+ "hawaii-play": {
+  "bpm": 118,
+  "seconds": 65.08473922902495,
+  "stems": [
+   "mid",
+   "high",
+   "base"
+  ]
+ },
+ "hawaii-results": {
+  "bpm": 108,
+  "seconds": 44.44444444444444,
+  "stems": [
+   "main"
+  ]
+ }
+}

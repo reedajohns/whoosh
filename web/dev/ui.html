@@ -1,0 +1,131 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WHOOSH! UI preview</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/css/style.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #0d0a1c; overflow: hidden; }
+  #guide { position: fixed; left: 20%; right: 20%; top: 15%; bottom: 12%; border: 2px dashed #fff5; display: none; z-index: 20; pointer-events: none; }
+  #tag { position: fixed; left: 50%; top: 45%; translate: -50% 0; color: #fff6; font: 14px system-ui; display: none; }
+</style>
+<div id="tag"></div>
+<div id="ui"></div>
+<div id="guide"></div>
+<script type="module">
+// Cycles through every screen with sample data.
+//   ?screen=hud6&players=6&photos=12&guide=1   show one screen
+//   no screen=: auto cycle every 3 s. Keys [ and ] step by hand.
+import { createUI, MODES } from '/js/ui.js';
+
+const q = new URLSearchParams(location.search);
+const themes = [
+  { id: 'neon', name: 'Game Show', emoji: '✨', colors: { bg: '#160d33', a: '#ffd23f', b: '#ff5c9a', c: '#38d6ff' } },
+  { id: 'winter', name: 'Snowy Night', emoji: '❄️', colors: { bg: '#0b1e3f', a: '#ffe27a', b: '#ff7b8a', c: '#8fe3ff' } },
+  { id: 'candy', name: 'Candy Land', emoji: '🍭', colors: { bg: '#4a1747', a: '#ffe15c', b: '#ff7ac6', c: '#6ff0d0' } },
+  { id: 'space', name: 'Space', emoji: '🚀', colors: { bg: '#090a26', a: '#ffc94a', b: '#c48bff', c: '#4fd8ff' } },
+  { id: 'hawaii', name: 'Hawaiʻi', emoji: '🌺', colors: { bg: '#0a4f6b', a: '#ff6f61', b: '#22d3c5', c: '#ffd166' } },
+  { id: 'hunters', name: 'K-Pop Hunters', emoji: '💜', colors: { bg: '#12052b', a: '#ff3fb4', b: '#5ee7ff', c: '#ffd76a' } },
+];
+const long = ['Princess Sparklepop', 'Captain Wigglebutt', 'Maximiliana-Jo Rex', 'Bartholomew Junior', 'WWWWWWWWWWWWWWWWWW', 'Mia'].map(n => n.slice(0, 18));
+const faces = ['🦊', '🐼', '🦄', '🐸', '🐙', '🦁'];
+const cols = ['#ff5c7a', '#38c8ff', '#ffd23f', '#5fe08a', '#b794ff', '#ff9a3d'];
+const nPlayers = +q.get('players') || 6;
+const nPhotos = q.has('photos') ? +q.get('photos') : 12;
+const people = n => long.slice(0, n).map((name, i) => ({ id: `p${i + 1}`, name, emoji: faces[i], color: cols[i], level: 'normal', score: 12400 - i * 1730, stars: 11 - i }));
+
+function photo(i) {
+  const c = document.createElement('canvas'); c.width = 960; c.height = 540;
+  const g = c.getContext('2d');
+  g.fillStyle = `hsl(${i * 47},60%,35%)`; g.fillRect(0, 0, 960, 540);
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(480, 170, 70, 0, 7); g.fill(); g.fillRect(420, 250, 120, 240);
+  g.font = '700 80px system-ui'; g.fillText(String(i + 1), 40, 100);
+  return c.toDataURL('image/png');
+}
+const photos = Array.from({ length: nPhotos }, (_, i) => ({ url: photo(i), name: long[i % nPlayers], label: ['Airplane', 'Star', 'Teapot'][i % 3] }));
+
+const log = window.log = [];
+const note = (name, v) => { log.push([name, v]); };
+const on = {};
+for (const k of ['pause', 'resume', 'quit', 'again', 'home', 'camera', 'theme', 'volume', 'mute', 'skip', 'shoot', 'toggleCV', 'mode', 'start']) on[k] = v => note(k, v);
+let cvShown = false;
+on.mode = id => { note('mode', id); ui.setup({ mode: id, players: [], walls: 5 }); };
+on.home = () => { note('home'); ui.home({ themes }); };
+on.pause = () => { note('pause'); ui.paused({ reason: 'Snack break?' }); };
+on.resume = () => { note('resume'); ui.paused(null); };
+on.toggleCV = () => { note('toggleCV'); cvShown = !cvShown; cv(cvShown); };
+const ui = window.ui = createUI(document.getElementById('ui'), on);
+ui.cameras([{ id: 'a', label: 'FaceTime HD Camera' }, { id: 'b', label: 'Living room USB webcam (046d:0892)' }], 'a');
+
+const project = (x, y) => ({ x: x * innerWidth, y: y * innerHeight });
+const cv = show => ui.cv({ on: show, model: 'RF-DETR Seg', device: 'mps', ms: 34, fps: 27, project,
+  people: [{ box: [0.4, 0.28, 0.6, 0.9], conf: 0.94, color: '#5fe08a', name: long[0] }] });
+
+const hud = (n, mode = 'party', extra = {}) => ui.hud({
+  mode, wall: mode === 'endless' ? 14 : 3, walls: mode === 'endless' ? Infinity : 8,
+  players: people(n).map((p, i) => ({ ...p, active: mode === 'duo' || i === 0, hearts: mode === 'endless' ? 2 : undefined })),
+  pose: { name: 'Super Starfish Stretch', emoji: '⭐', tip: 'Arms and legs out wide, like a big starfish!' },
+  progress: 0.78, combo: 4,
+  fits: mode === 'duo' ? [{ value: 0.55, ok: false, color: '#ffb02e' }, { value: 0.95, ok: true, color: '#5fe08a' }] : [{ value: 0.7, ok: false, color: '#ffb02e' }],
+  ...extra,
+});
+
+const ranked = n => people(n);
+const S = {
+  boot: () => ui.boot({ text: 'Warming up the stage', sub: 'Loading the computer vision model. This takes a few seconds.' }),
+  error: () => ui.error({ title: 'No camera yet', body: 'Allow the camera in your browser, then try again.', button: 'Try again', onClick: () => note('errorButton') }),
+  home: () => ui.home({ themes, theme: q.get('theme') || 'neon' }),
+  setup: () => ui.setup({ mode: 'party', players: people(nPlayers).map(({ score, stars, ...p }) => p), walls: 5 }),
+  setup1: () => ui.setup({ mode: 'party', players: [], walls: 3 }),
+  setupduo: () => ui.setup({ mode: 'duo', players: people(2), walls: 5 }),
+  setupendless: () => ui.setup({ mode: 'endless', players: [], walls: 5 }),
+  calibrate: () => ui.calibrate({ title: 'Step back a little', sub: 'We need to see you from head to toe.', state: 'too_close', progress: 0, names: people(Math.min(nPlayers, 2)) }),
+  hold: () => ui.calibrate({ title: 'Hold still, Princess Sparklepop!', sub: 'Stand tall like a tree.', state: 'hold', progress: 0.65, names: people(1) }),
+  turn: () => { hud(nPlayers); ui.turn({ player: people(1)[0], wall: 3, walls: 8 }); },
+  count: () => { hud(nPlayers); ui.count(3); },
+  go: () => { hud(nPlayers); ui.count('GO!'); },
+  hud: () => hud(nPlayers),
+  hud1: () => hud(1),
+  hudduo: () => hud(2, 'duo'),
+  hudendless: () => hud(1, 'endless'),
+  perfect: () => { hud(nPlayers); ui.result({ kind: 'perfect', stars: 3, points: 1500, text: 'Wow, right through the middle!' }); ui.popup('+1,500', innerWidth * 0.7, innerHeight * 0.7, '#5fe08a'); },
+  pass: () => { hud(nPlayers); ui.result({ kind: 'pass', stars: 1, points: 400, text: '' }); },
+  smash: () => { hud(nPlayers); ui.result({ kind: 'smash', stars: 0, points: 0, text: 'Foam everywhere!' }); },
+  maker: () => ui.maker({ maker: people(1)[0], next: people(2)[1], seconds: 4.2, state: 'pose' }),
+  makerhold: () => ui.maker({ maker: people(1)[0], next: people(2)[1], seconds: 1.5, state: 'hold' }),
+  taken: () => ui.maker({ maker: people(1)[0], next: people(2)[1], seconds: 0, state: 'taken' }),
+  results: () => ui.results({ mode: 'party', ranked: ranked(nPlayers), photos, best: 15200 }),
+  resultsendless: () => ui.results({ mode: 'endless', ranked: ranked(1), photos, best: { walls: 12, record: 15, isNew: false } }),
+  turnduo: () => { hud(2, 'duo'); ui.turn({ player: { ...people(2)[0], name: `${long[0]} and ${long[1]}` }, wall: 1, walls: 5 }); },
+  calibratelong: () => ui.calibrate({ title: `${long[0]}, step in front of the camera`, sub: 'Small room? Press Space to play from here', state: 'searching', progress: 0, names: people(1) }),
+  resultsduo: () => ui.results({ mode: 'duo', ranked: ranked(2), photos, team: 8200 }),
+  paused: () => { hud(nPlayers); ui.paused({ reason: 'Snack break?' }); },
+  cv: () => { hud(nPlayers); cv(true); },
+  toast: () => { hud(nPlayers); ui.toast('Camera switched to Living room webcam'); },
+  cameras: () => { S.home(); document.querySelector('[aria-label="Choose camera"]').click(); },
+};
+
+const names = Object.keys(S);
+let at = 0;
+window.show = name => {
+  ui.paused(null); ui.clearCenter(); cv(false); ui.toast('');
+  document.querySelector('.toast').classList.remove('on');
+  at = Math.max(0, names.indexOf(name));
+  S[name]();
+  tag.textContent = name;
+};
+window.names = names;
+window.MODES = MODES;
+if (q.get('guide')) guide.style.display = 'block';
+if (q.get('screen')) show(q.get('screen'));
+else {
+  tag.style.display = 'block';
+  show('boot');
+  const timer = setInterval(() => show(names[(at + 1) % names.length]), 3000);
+  addEventListener('keydown', e => {
+    if (e.key !== '[' && e.key !== ']') return;
+    clearInterval(timer);
+    show(names[(at + (e.key === ']' ? 1 : names.length - 1)) % names.length]);
+  });
+}
+</script>

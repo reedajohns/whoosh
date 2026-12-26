@@ -1,0 +1,220 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Stage test page</title>
+<link rel="icon" href="data:,">
+<script type="importmap">{"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three/jsm/"}}</script>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;font:13px system-ui}
+  canvas#c{position:fixed;inset:0;width:100vw;height:100vh}
+  #bar{position:fixed;left:8px;top:8px;display:flex;gap:4px;flex-wrap:wrap;max-width:96vw}
+  #bar button{font:inherit;padding:4px 8px;border-radius:6px;border:0;background:#fff;cursor:pointer}
+  body.shot #bar{display:none}
+</style>
+<canvas id="c"></canvas>
+<div id="bar"></div>
+<script type="module">
+// Fake holes and fake people, so the stage can be tested without camera or model.
+import { Stage } from '/js/stage.js';
+
+const stage = new Stage(document.getElementById('c'));
+const query = new URLSearchParams(location.search);
+const FLOOR = 0.92, TALL = 0.62;
+
+// poses in body units: x from centre, y up from the feet (100 = standing height)
+const POSES = {
+  plane: { arms: [[[-8, 76], [-26, 74], [-44, 74]], [[8, 76], [26, 74], [44, 74]]], legs: [[[-6, 46], [-9, 24], [-12, 3]], [[6, 46], [9, 24], [12, 3]]] },
+  star: { arms: [[[-8, 76], [-24, 88], [-36, 104]], [[8, 76], [24, 88], [36, 104]]], legs: [[[-6, 46], [-18, 26], [-29, 3]], [[6, 46], [18, 26], [29, 3]]] },
+  teapot: { arms: [[[-8, 76], [-27, 62], [-10, 48]], [[8, 76], [27, 78], [36, 96]]], legs: [[[-6, 46], [-9, 24], [-11, 3]], [[6, 46], [9, 24], [11, 3]]] },
+  flamingo: { arms: [[[-8, 76], [-26, 80], [-38, 94]], [[8, 76], [26, 80], [38, 94]]], legs: [[[-4, 46], [-4, 24], [-4, 3]], [[6, 46], [24, 34], [8, 22]]] },
+};
+
+function skeleton(ctx, pose, map, unit, widths, colors) {
+  const P = ([x, y]) => map(x, y);
+  const line = (pts, w, color) => {
+    ctx.strokeStyle = color; ctx.lineWidth = w * unit; ctx.lineCap = ctx.lineJoin = 'round';
+    ctx.beginPath(); pts.forEach((p, i) => ctx[i ? 'lineTo' : 'moveTo'](...P(p))); ctx.stroke();
+  };
+  for (const leg of pose.legs) line(leg, widths.leg, colors.leg);
+  line([[0, 74], [0, 48]], widths.torso, colors.torso);
+  for (const arm of pose.arms) { line(arm, widths.arm, colors.arm); line([arm[2], arm[2]], widths.hand, colors.skin); }
+  line([[0, 74], [0, 84]], widths.arm, colors.skin);
+  ctx.fillStyle = colors.hair; ctx.beginPath(); ctx.arc(...P([0, 90]), widths.head * unit / 2, 0, 7); ctx.fill();
+  ctx.fillStyle = colors.skin; ctx.beginPath(); ctx.arc(...P([0, 88]), widths.head * unit * 0.4, 0, 7); ctx.fill();
+  if (colors.eyes) {
+    ctx.fillStyle = colors.eyes;
+    for (const x of [-3, 3]) { ctx.beginPath(); ctx.arc(...P([x, 89]), 1.1 * unit, 0, 7); ctx.fill(); }
+    ctx.strokeStyle = colors.eyes; ctx.lineWidth = unit; ctx.beginPath(); ctx.arc(...P([0, 86.5]), 3.4 * unit, 0.3, 2.84); ctx.stroke();
+  }
+}
+
+const mapper = (W, H, cx, tall) => (x, y) => [(cx + x / 100 * tall * 9 / 16) * W, (FLOOR - y / 100 * tall) * H];
+
+// Moore boundary trace of one mask, then thin the points
+function contoursOf(mask, w, h) {
+  const at = (x, y) => x >= 0 && y >= 0 && x < w && y < h && mask[y * w + x];
+  const D = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+  let sx = -1, sy = -1;
+  for (let y = 0; y < h && sx < 0; y++) for (let x = 0; x < w; x++) if (at(x, y)) { sx = x; sy = y; break; }
+  const pts = [];
+  let px = sx, py = sy, dir = 6;
+  for (let n = 0; n < 4000; n++) {
+    pts.push([(px + 0.5) / w, (py + 0.5) / h]);
+    for (let k = 0; k < 8; k++) {
+      const d = (dir + 6 + k) % 8, nx = px + D[d][0], ny = py + D[d][1];
+      if (at(nx, ny)) { px = nx; py = ny; dir = d; break; }
+    }
+    if (px === sx && py === sy) break;
+  }
+  const slim = pts.filter((_, i) => i % 4 === 0);
+  return [slim.map((p, i) => {
+    const a = slim[(i - 1 + slim.length) % slim.length], b = slim[(i + 1) % slim.length];
+    return [(a[0] + 2 * p[0] + b[0]) / 4, (a[1] + 2 * p[1] + b[1]) / 4];
+  })];
+}
+
+function fakeHole(name, cx = 0.5, tall = TALL, pad = 1) {
+  const pose = POSES[name], c = document.createElement('canvas');
+  c.width = 320; c.height = 180;
+  const g = c.getContext('2d'), unit = tall * 180 / 100, p = 7 * pad;
+  const white = { leg: '#fff', torso: '#fff', arm: '#fff', skin: '#fff', hair: '#fff' };
+  skeleton(g, pose, mapper(320, 180, cx, tall), unit, { leg: 11 + p * 2, torso: 22 + p * 2, arm: 8 + p * 2, hand: 9 + p * 2, head: 22 + p * 2 }, white);
+  const d = g.getImageData(0, 0, 320, 180).data, mask = new Uint8Array(320 * 180);
+  for (let i = 0; i < mask.length; i++) mask[i] = d[i * 4 + 3] > 127 ? 1 : 0;
+  const map = mapper(1, 1, cx, tall);
+  const gems = [pose.arms[0][2], pose.arms[1][2], pose.legs[1][2], [0, 92]].map(q => { const [x, y] = map(...q); return { x, y, part: '' }; });
+  const contours = contoursOf(mask, 320, 180);
+  return { w: 320, h: 180, mask, contours, gems, bbox: [0, 0, 1, 1], name, emoji: '⭐', tip: name };
+}
+
+const frame = document.createElement('canvas'); frame.width = 1280; frame.height = 720;
+const labelCanvas = document.createElement('canvas'); labelCanvas.width = 640; labelCanvas.height = 360;
+const labels = new Uint8Array(640 * 360);
+const COLORS = ['#29e0ff', '#ffd23f'];
+
+// people: [{pose, cx, tall}]
+function fakePeople(people) {
+  const g = frame.getContext('2d');
+  // a dull "living room" behind the people: none of it may show on stage
+  g.fillStyle = '#8a8172'; g.fillRect(0, 0, 1280, 720);
+  g.fillStyle = '#5d6b52'; g.fillRect(60, 120, 300, 420);
+  const lg = labelCanvas.getContext('2d', { willReadFrequently: true });
+  labels.fill(0);
+  people.forEach((p, i) => {
+    const tall = p.tall ?? TALL, W = { leg: 11, torso: 22, arm: 8, hand: 9, head: 22 };
+    const pose = POSES[p.pose];
+    skeleton(g, pose, mapper(1280, 720, p.cx, tall), tall * 720 / 100, W,
+      { leg: i ? '#3b4a6b' : '#2f5d9e', torso: i ? '#e0493f' : '#2fae66', arm: i ? '#e0493f' : '#2fae66', skin: '#f2c29b', hair: i ? '#3a2416' : '#c9822f', eyes: '#2a1b12' });
+    lg.clearRect(0, 0, 640, 360);
+    const w = { leg: 11, torso: 22, arm: 8, hand: 9, head: 22 };
+    skeleton(lg, pose, mapper(640, 360, p.cx, tall), tall * 360 / 100, w, { leg: '#fff', torso: '#fff', arm: '#fff', skin: '#fff', hair: '#fff' });
+    const d = lg.getImageData(0, 0, 640, 360).data;
+    for (let k = 0; k < labels.length; k++) if (d[k * 4 + 3] > 127) labels[k] = i + 1;
+  });
+  // an extra labelled bystander that is not a player
+  for (let y = 120; y < 200; y++) labels.fill(7, y * 640 + 560, y * 640 + 610);
+  stage.setPlayers(frame, labels, 640, 360, people.map((_, i) => ({ label: i + 1, color: COLORS[i] })));
+}
+
+stage.setFloor(FLOOR);
+let auto = true, last = performance.now();
+const loop = now => {
+  requestAnimationFrame(loop);
+  if (auto) stage.update(Math.min(0.05, (now - last) / 1000));
+  last = now;
+};
+requestAnimationFrame(loop);
+
+const api = window.d = {
+  stage, fakeHole, fakePeople,
+  theme: id => stage.setTheme(id),
+  wall(names = ['plane'], cxs, number = 3, title = 'Airplane', tall = TALL) {
+    const xs = cxs || (names.length === 2 ? [0.29, 0.71] : [0.5]);
+    stage.setWall({ holes: names.map((n, i) => fakeHole(n, xs[i], tall)), colors: COLORS, number, title });
+  },
+  people(names = ['plane'], cxs, tall = TALL) {
+    const xs = cxs || (names.length === 2 ? [0.29, 0.71] : [0.5]);
+    fakePeople(names.map((n, i) => ({ pose: n, cx: xs[i], tall })));
+  },
+  // run the stage forward by a fixed amount of time (auto loop off)
+  step(sec = 1, p) {
+    auto = false;
+    const n = Math.max(1, Math.round(sec * 60));
+    for (let i = 0; i < n; i++) {
+      if (p !== undefined) stage.setProgress(p - (n - 1 - i) * 0.0035);
+      stage.update(1 / 60);
+    }
+  },
+  auto: on => { auto = on; },
+  // milliseconds per frame with the GPU forced to finish each one
+  bench(frames = 240) {
+    auto = false;
+    const gl = stage.renderer.getContext(), px = new Uint8Array(4);
+    const sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    for (let i = 0; i < 20; i++) stage.update(1 / 60);
+    sync();
+    const times = [];
+    for (let i = 0; i < frames; i++) {
+      const t = performance.now();
+      stage.setProgress(0.4 + 0.55 * i / frames);
+      stage.update(1 / 60);
+      sync();
+      times.push(performance.now() - t);
+    }
+    times.sort((a, b) => a - b);
+    const info = stage.renderer.info;
+    auto = true;
+    return { median: +times[frames >> 1].toFixed(2), p95: +times[(frames * 0.95) | 0].toFixed(2), calls: info.render.calls, tris: info.render.triangles,
+      buffer: `${stage.renderer.domElement.width}x${stage.renderer.domElement.height}` };
+  },
+  leak(n = 50) {
+    const m = () => ({ ...stage.renderer.info.memory, programs: stage.renderer.info.programs.length });
+    const names = Object.keys(POSES), one = i => {
+      api.wall(i % 3 ? [names[i % 4]] : [names[i % 4], names[(i + 1) % 4]], null, i, 'Wall ' + i);
+      stage.setProgress(0.6); stage.update(1 / 60);
+      if (i % 5 === 0) { stage.smash({ x: 0.5, y: 0.5 }); stage.update(1 / 60); }
+    };
+    for (let i = 0; i < 6; i++) one(i);
+    const before = m(), times = [];
+    for (let i = 0; i < n; i++) {
+      const hs = i % 3 ? [fakeHole(names[i % 4])] : [fakeHole(names[i % 4], 0.29), fakeHole(names[(i + 1) % 4], 0.71)];
+      const t = performance.now();
+      stage.setWall({ holes: hs, colors: COLORS, number: i, title: 'Wall ' + i });
+      times.push(performance.now() - t);
+      one(i);
+    }
+    times.sort((a, b) => a - b);
+    return { before, after: m(), setWallMs: { median: +times[n >> 1].toFixed(1), max: +times[n - 1].toFixed(1) } };
+  },
+};
+
+const button = (text, fn) => {
+  const b = document.createElement('button');
+  b.textContent = text;
+  b.onclick = () => { auto = true; fn(); };
+  document.getElementById('bar').append(b);
+};
+for (const t of Stage.THEMES) button(t.emoji + ' ' + t.name, () => api.theme(t.id));
+let run = 0;
+const approach = (names) => {
+  cancelAnimationFrame(run);
+  api.people(names); api.wall(names); stage.setGuide(1);
+  const t0 = performance.now();
+  const tick = now => {
+    const p = (now - t0) / 6000;
+    stage.setProgress(p);
+    if (p < 1.35) run = requestAnimationFrame(tick);
+  };
+  run = requestAnimationFrame(tick);
+};
+button('Fly wall', () => approach(['plane']));
+button('Two holes', () => approach(['teapot', 'star']));
+button('Fit', () => [0, 1].forEach(i => stage.setFit(i, { ok: true, outside: 0, gems: [true, true, true, true], heat: 0 })));
+button('Miss', () => [0, 1].forEach(i => stage.setFit(i, { ok: false, outside: 0.4, gems: [false, true, false, false], heat: 1 })));
+button('Whoosh', () => stage.whoosh(0, 3));
+button('Smash', () => { cancelAnimationFrame(run); stage.smash({ x: 0.5, y: 0.6 }); });
+let menu = false;
+button('Menu', () => { cancelAnimationFrame(run); stage.setPlayers(frame, labels, 640, 360, []); stage.setMenu(menu = !menu); });
+
+if (query.has('shot')) document.body.classList.add('shot');
+window.ready = true;
+</script>

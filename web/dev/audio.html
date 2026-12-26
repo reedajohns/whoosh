@@ -1,0 +1,264 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>WHOOSH! sound desk</title>
+<style>
+  body { margin: 0; padding: 24px; background: #14102b; color: #fff; font: 16px ui-rounded, system-ui, sans-serif; }
+  h2 { margin: 22px 0 8px; font-size: 18px; color: #ffd84d; }
+  button { font: inherit; margin: 0 8px 8px 0; padding: 10px 16px; border: 0; border-radius: 12px; background: #3b2f86; color: #fff; cursor: pointer; }
+  button.on { background: #ff4fa3; }
+  label { display: inline-flex; align-items: center; gap: 8px; margin: 0 20px 8px 0; }
+  pre { background: #0b0820; padding: 12px; border-radius: 10px; overflow: auto; font-size: 13px; line-height: 1.45; }
+</style>
+<h1>Sound desk</h1>
+<button id="unlock">Turn sound on</button> <button id="mute">Mute</button>
+<div id="status"></div>
+<h2>Music</h2>
+<div id="music"></div>
+<div id="themes"></div>
+<label>Intensity <input id="intensity" type="range" min="0" max="1" step="0.01" value="0"></label>
+<h2>Effects</h2>
+<div id="sfx"></div>
+<label>Number for count / gem / combo <input id="n" type="number" value="2" min="0" max="10" style="width:60px"></label>
+<h2>Wall</h2>
+<button id="fly">Fly a wall (4 s)</button>
+<label>Progress <input id="wall" type="range" min="0" max="1" step="0.005" value="0"></label>
+<button id="wallOff">Stop wall</button>
+<h2>Announcer</h2>
+<div id="say"></div>
+<input id="text" value="Mia, it's your turn!" size="40"> <button id="speak">Say it</button>
+<h2>Volume</h2>
+<label>Music <input data-vol="music" type="range" min="0" max="1" step="0.05" value="0.7"></label>
+<label>Effects <input data-vol="sfx" type="range" min="0" max="1" step="0.05" value="0.9"></label>
+<label>Voice <input data-vol="voice" type="range" min="0" max="1" step="0.05" value="1"></label>
+<h2>Offline checks</h2>
+<button id="test">Render and measure everything</button>
+<pre id="report">Not run yet.</pre>
+
+<script type="module">
+import { audio, LINES, internals, pickVoice } from '/js/audio.js';
+const { createEngine, createPlayer, createWall, playSfx, SONGS, WORLDS, SFX } = internals;
+window.audio = audio;
+const $ = (id) => document.getElementById(id);
+const button = (parent, label, fn) => {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.onclick = () => { audio.unlock(); fn(b); };
+  $(parent).append(b);
+  return b;
+};
+const only = (b) => { [...b.parentNode.children].forEach((c) => c.classList.toggle('on', c === b)); };
+
+$('unlock').onclick = () => audio.unlock();
+$('mute').onclick = () => audio.mute(!audio.muted);
+for (const t of ['menu', 'play', 'results']) button('music', t, (b) => { audio.music(t); only(b); });
+button('music', 'stop', (b) => { audio.music(null); only(b); });
+for (const t of ['neon', 'winter', 'candy', 'space', ...Object.keys(WORLDS)]) button('themes', t, (b) => { audio.setTheme(t); only(b); });
+$('intensity').oninput = (e) => audio.setIntensity(+e.target.value);
+for (const name of Object.keys(SFX)) button('sfx', name, () => audio.sfx(name, { n: +$('n').value }));
+$('wall').oninput = (e) => { audio.unlock(); audio.wall(+e.target.value); };
+$('wallOff').onclick = () => { audio.wall(null); $('wall').value = 0; };
+$('fly').onclick = () => {
+  audio.unlock();
+  const start = performance.now();
+  const step = () => {
+    const p = Math.min(1, (performance.now() - start) / 4000);
+    $('wall').value = p; $('intensity').value = p; audio.wall(p); audio.setIntensity(p);
+    if (p < 1) return requestAnimationFrame(step);
+    audio.wall(null); audio.setIntensity(0); audio.sfx('whoosh'); audio.sfx('cheer');
+  };
+  step();
+};
+for (const k of Object.keys(LINES)) button('say', k, () => audio.say(k, { name: 'Mia', interrupt: true }));
+$('speak').onclick = () => { audio.unlock(); audio.say($('text').value, { interrupt: true }); };
+document.querySelectorAll('[data-vol]').forEach((s) => { s.oninput = () => audio.setVolume({ [s.dataset.vol]: +s.value }); });
+setInterval(() => { $('status').textContent = JSON.stringify(audio.status()); }, 300);
+
+/* ---- offline measurements ---- */
+const RATE = 44100;
+const db = (x) => +(20 * Math.log10(Math.max(x, 1e-9))).toFixed(1);
+
+function makeEngine(seconds) {
+  const ctx = new OfflineAudioContext(2, Math.ceil(seconds * RATE), RATE);
+  const E = createEngine(ctx);
+  E.musicVol.gain.value = 0.7; E.sfxVol.gain.value = 0.9; // the live defaults
+  return E;
+}
+
+function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const a = -2 * Math.PI / len;
+    for (let i = 0; i < n; i += len) {
+      for (let k = 0; k < len / 2; k++) {
+        const c = Math.cos(a * k), s = Math.sin(a * k), p = i + k, q = p + len / 2;
+        const xr = re[q] * c - im[q] * s, xi = re[q] * s + im[q] * c;
+        re[q] = re[p] - xr; im[q] = im[p] - xi; re[p] += xr; im[p] += xi;
+      }
+    }
+  }
+}
+
+function spectrum(x) {
+  const N = 4096, sum = new Float64Array(N / 2);
+  for (let off = 0; off < x.length; off += N) {
+    const re = new Float64Array(N), im = new Float64Array(N);
+    for (let i = 0; i < N; i++) re[i] = (x[off + i] || 0) * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / N));
+    fft(re, im);
+    for (let i = 0; i < N / 2; i++) sum[i] += re[i] ** 2 + im[i] ** 2;
+  }
+  let total = 0, moment = 0;
+  const edges = [150, 500, 2000, 6000, 1e9], bands = [0, 0, 0, 0, 0];
+  sum.forEach((p, i) => {
+    const f = i * RATE / N;
+    total += p; moment += p * f; bands[edges.findIndex((e) => f < e)] += p;
+  });
+  return { centroid: Math.round(moment / total), bands: bands.map((b) => Math.round(100 * b / total)) };
+}
+
+function measure(buf) {
+  const L = buf.getChannelData(0), R = buf.getChannelData(1);
+  let peak = 0, nan = 0, last = 0, first = -1;
+  const mono = new Float32Array(L.length);
+  for (let i = 0; i < L.length; i++) {
+    if (!Number.isFinite(L[i]) || !Number.isFinite(R[i])) { nan++; continue; }
+    const a = Math.max(Math.abs(L[i]), Math.abs(R[i]));
+    if (a > peak) peak = a;
+    if (a > 0.003) { last = i; if (first < 0) first = i; }
+    mono[i] = (L[i] + R[i]) / 2;
+  }
+  return { mono, L, R, peak, nan, first, last };
+}
+const rms = (x, a = 0, b = x.length) => {
+  a = Math.round(a); b = Math.round(b);
+  let s = 0;
+  for (let i = a; i < b; i++) s += x[i] * x[i];
+  return Math.sqrt(s / Math.max(1, b - a));
+};
+const envelope = (x, win) => Array.from({ length: Math.floor(x.length / win) }, (_, i) => rms(x, i * win, (i + 1) * win));
+// loudest 100 ms
+const loudest = (x) => Math.max(...envelope(x, Math.round(RATE * 0.1)));
+
+async function testSfx(name) {
+  const E = makeEngine(4);
+  playSfx(E, name, 0.05, { n: 3 });
+  const m = measure(await E.ctx.startRendering());
+  const end = Math.max(m.last, 1);
+  return { name, peakDb: db(m.peak), loudDb: db(loudest(m.mono)), seconds: +(m.last / RATE).toFixed(2), nan: m.nan,
+    ...spectrum(m.mono.subarray(0, end)) };
+}
+
+// note when each oscillator starts and stops
+function countOscillators(ctx) {
+  const spans = [], make = ctx.createOscillator.bind(ctx);
+  ctx.createOscillator = () => {
+    const osc = make(), span = [0, Infinity];
+    const start = osc.start.bind(osc), stop = osc.stop.bind(osc);
+    osc.start = (t = 0) => { span[0] = t; spans.push(span); start(t); };
+    osc.stop = (t = 0) => { span[1] = t; stop(t); };
+    return osc;
+  };
+  return spans;
+}
+// most oscillators sounding at once
+function mostAtOnce(spans) {
+  const edges = spans.flatMap(([a, b]) => [[a, 1], [b, -1]]).sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+  let n = 0, most = 0;
+  for (const [, d] of edges) { n += d; most = Math.max(most, n); }
+  return most;
+}
+
+// schedule while rendering, the way the live game does it
+async function renderSong(name, theme, intensity, loops, extra) {
+  const probe = createPlayer(makeEngine(1), name, 0, theme);
+  probe.intensity = intensity;
+  const loop = probe.loopSteps * probe.stepSeconds();
+  const total = loop * loops + 0.5;
+  const E = makeEngine(total);
+  const spans = countOscillators(E.ctx);
+  const P = createPlayer(E, name, 0, theme);
+  P.intensity = P.target = intensity;
+  const chunk = 2;
+  const feed = (t) => P.schedule(Math.min(t + chunk + 0.3, loop * loops));
+  feed(0);
+  for (let t = chunk; t < total - 0.1; t += chunk) E.ctx.suspend(t).then(() => { feed(t); E.ctx.resume(); });
+  extra?.(E);
+  return { buf: await E.ctx.startRendering(), loop, spans };
+}
+
+async function testSong(name, theme, intensity, loops = 2) {
+  const { buf, loop, spans } = await renderSong(name, theme, intensity, loops);
+  const m = measure(buf);
+  const win = Math.round(RATE * 0.05), env = envelope(m.mono, win);
+  let gap = 0, worst = 0;
+  for (let i = 0; i < Math.floor(loop * loops / 0.05) - 1; i++) {
+    gap = env[i] < 0.0018 ? gap + 1 : 0; // about -55 dBFS
+    worst = Math.max(worst, gap);
+  }
+  const row = { name, theme, intensity, loopSec: +loop.toFixed(2), peakDb: db(m.peak), rmsDb: db(rms(m.mono, 0, Math.floor(loop * loops * RATE))),
+    loudDb: db(loudest(m.mono)), gapSec: +(worst * 0.05).toFixed(2), nan: m.nan, osc: mostAtOnce(spans) };
+  if (loops > 1) {
+    const at = Math.round(loop * RATE);
+    const jump = (a, b) => { let j = 0; for (let i = Math.max(1, a); i < b; i++) j = Math.max(j, Math.abs(m.L[i] - m.L[i - 1])); return j; };
+    row.seamJump = +jump(at - 1300, at + 1300).toFixed(3);
+    row.maxJump = +jump(1, Math.floor(loop * loops * RATE)).toFixed(3);
+    row.seamDb = [db(rms(m.mono, at - win * 8, at)), db(rms(m.mono, at, at + win * 8))];
+    // second time round should match the first (skip the fade-in and first tails)
+    const a = envelope(m.mono.subarray(2 * RATE, at), RATE / 10);
+    const b = envelope(m.mono.subarray(at + 2 * RATE, 2 * at), RATE / 10);
+    row.repeatDiffDb = +(a.reduce((s, v, i) => s + Math.abs(db(v) - db(b[i] ?? v)), 0) / a.length).toFixed(2);
+  }
+  Object.assign(row, spectrum(m.mono));
+  return row;
+}
+
+// everything loud at once: the limiter has to hold
+async function stress() {
+  const { buf } = await renderSong('play', 'winter', 1, 0.3, (E) => {
+    E.musicVol.gain.value = 1; E.sfxVol.gain.value = 1;
+    const w = createWall(E, 0); w.set(1, 0);
+    for (const n of Object.keys(SFX)) playSfx(E, n, 1, { n: 3 });
+    for (const n of ['smash', 'perfect', 'cheer', 'fanfare']) { playSfx(E, n, 3, {}); playSfx(E, n, 3.01, {}); }
+  });
+  const m = measure(buf);
+  let over = 0;
+  for (const c of [m.L, m.R]) for (const v of c) if (Math.abs(v) > 0.9) over++;
+  return { peak: +m.peak.toFixed(3), samplesOver09: over, nan: m.nan };
+}
+
+async function wallTest() {
+  const E = makeEngine(6);
+  const w = createWall(E, 0);
+  for (let t = 0; t < 5; t += 0.05) w.set(t / 5, t);
+  w.stop(5);
+  const m = measure(await E.ctx.startRendering());
+  const part = (a, b) => ({ rmsDb: db(rms(m.mono, a * RATE, b * RATE)), centroid: spectrum(m.mono.subarray(a * RATE, b * RATE)).centroid });
+  return { peakDb: db(m.peak), nan: m.nan, start: part(0.5, 1.5), middle: part(2, 3), end: part(4, 5), afterStopDb: db(rms(m.mono, 5.6 * RATE, 6 * RATE)) };
+}
+
+window.runTests = async () => {
+  const report = { sfx: [], music: [], themes: [], worlds: [] };
+  const show = () => { $('report').textContent = JSON.stringify(report, null, 1); };
+  for (const n of Object.keys(SFX)) { report.sfx.push(await testSfx(n)); show(); }
+  for (const [n, k] of [['menu', 0], ['play', 0], ['play', 0.5], ['play', 1], ['results', 0]]) { report.music.push(await testSong(n, 'neon', k)); show(); }
+  for (const th of ['winter', 'candy', 'space']) {
+    for (const n of Object.keys(SONGS)) { report.themes.push(await testSong(n, th, n === 'play' ? 1 : 0, 1)); show(); }
+  }
+  for (const th of Object.keys(WORLDS)) {
+    for (const n of Object.keys(SONGS)) {
+      for (const k of [0, 1]) { report.worlds.push(await testSong(n, th, k)); show(); }
+    }
+  }
+  report.wall = await wallTest();
+  report.stress = await stress();
+  show();
+  return report;
+};
+$('test').onclick = () => { $('report').textContent = 'Rendering...'; window.runTests(); };
+window.pickVoice = pickVoice;
+</script>
