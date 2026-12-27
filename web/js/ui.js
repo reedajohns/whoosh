@@ -3,11 +3,16 @@
 // clearCenter, turn, count, result or hud(null) go back to play. Player names go in through textContent only.
 
 export const MODES = [
-  { id: 'party', name: 'Party', blurb: 'Take turns. Highest score wins the show!', who: '1 to 6 players', min: 1, max: 6 },
-  { id: 'duo', name: 'Double Trouble', blurb: 'Side by side. One wall, two holes.', who: '2 players', min: 2, max: 2 },
-  { id: 'copycat', name: 'Copycat', blurb: 'Make a shape. Your friend has to fit it!', who: '2 to 6 players', min: 2, max: 6 },
-  { id: 'endless', name: 'How Far?', blurb: 'Three hearts. Faster and faster!', who: '1 player', min: 1, max: 1 },
-  { id: 'impossible', name: 'Impossible', blurb: 'Every wall is tighter and faster. Good luck!', who: '1 player', min: 1, max: 1 },
+  { id: 'endless', name: 'How Far?', blurb: 'Three hearts. Faster and faster!', min: 1, max: 1 },
+  { id: 'impossible', name: 'Impossible', blurb: 'Three hearts. Every wall is tighter and faster. Good luck!', min: 1, max: 1 },
+  { id: 'party', name: 'Party', blurb: 'Take turns. Highest score wins the show!', min: 1, max: 6 },
+  { id: 'duo', name: 'Double Trouble', blurb: 'Two players, side by side. One wall, two holes.', min: 2, max: 2 },
+  { id: 'copycat', name: 'Copycat', blurb: 'Make a shape. Your friend has to fit it!', min: 2, max: 6 },
+];
+// The front menu. Each card opens on its first mode, and the setup screen switches between the rest.
+const GROUPS = [
+  { id: 'solo', name: 'Solo', blurb: 'How far can you get?', who: '1 player', art: 'endless', modes: ['endless', 'impossible'] },
+  { id: 'together', name: 'Together', blurb: 'Take turns, team up or copy a friend!', who: '2 to 6 players', art: 'party', modes: ['party', 'duo', 'copycat'] },
 ];
 
 const EMOJI = ['🦊', '🐼', '🦄', '🐸', '🐙', '🦁', '🐧', '🐯', '🦖', '🐨', '🐰', '🐝'];
@@ -204,12 +209,12 @@ export function createUI(root, on = {}) {
 
   // ----- home -----
   let picked = 0;
-  const cards = MODES.map((m, i) => {
-    const card = btn(`card card-${m.id}`, null, () => { pick(i); call('mode', m.id); },
-      art(MODE_ART[m.id], 'card-art', '0 0 160 90'),
-      h('span', 'card-name', m.name),
-      h('span', 'card-blurb', m.blurb),
-      h('span', 'card-who', m.who));
+  const cards = GROUPS.map((g, i) => {
+    const card = btn(`card card-${g.id}`, null, () => { pick(i); call('mode', g.modes[0]); },
+      art(MODE_ART[g.art], 'card-art', '0 0 160 90'),
+      h('span', 'card-name', g.name),
+      h('span', 'card-blurb', g.blurb),
+      h('span', 'card-who', g.who));
     card.addEventListener('pointerenter', () => pick(i));
     card.addEventListener('focus', () => pick(i));
     return card;
@@ -250,7 +255,7 @@ export function createUI(root, on = {}) {
   // ----- setup -----
   let cams = [], camId = null;
   let setupMode = MODES[0], roster = [], spare = [], walls = 5, nextId = 1;
-  const setupTitle = h('h2', 'title'), setupSub = h('p', 'sub');
+  const modeRow = h('div', 'modes'), setupSub = h('p', 'sub');
   const rows = h('div', 'rows');
   const addBtn = btn('toy add', 'Add a player', () => { addPlayer(); renderRoster(); }, icon('plus'), h('span', '', 'Add player'));
   const bench = h('div', 'bench');   // saved players who are not in this game; tap one to swap them in
@@ -285,7 +290,7 @@ export function createUI(root, on = {}) {
   const camBox = h('div', 'cam-box', preview, cameraSelect());
   screens.setup.append(
     btn('toy back', 'Back to the menu', click('home'), icon('left'), h('span', '', 'Back')),
-    h('header', '', setupTitle, setupSub),
+    h('header', '', modeRow, setupSub),
     h('div', 'roster', rows, bench, addBtn),
     h('footer', '', h('div', 'choices', wallPick, setupPace.el), startBtn),
     h('p', 'notes', 'Clear a big space first. Move chairs and toys away.', h('br'), 'The camera video stays on this computer. Nothing is uploaded.'),
@@ -373,17 +378,30 @@ export function createUI(root, on = {}) {
     });
   }
   function setup({ mode = 'party', players = [], walls: w = 5, pace = 'normal', ramp = false } = {}) {
-    setupMode = MODES.find(m => m.id === mode) || MODES[0];
-    roster = [];
+    roster = []; spare = [];
     players.forEach(p => addPlayer(p));
-    spare = roster.splice(setupMode.max);
-    const want = Math.max(setupMode.min, roster.length);
-    while (roster.length < want) addPlayer();
     walls = WALL_CHOICES.includes(w) ? w : 5;
-    setText(setupTitle, setupMode.name);
-    setText(setupSub, solo(setupMode.id) ? 'Who is playing? You get three hearts.' : 'Who is playing?');
-    wallPick.hidden = solo(setupMode.id); setupPace.show({ pace, ramp, solo: solo(setupMode.id) });
-    renderRoster(); markWalls(); show('setup');
+    setupPace.show({ pace, ramp }); markWalls();
+    const group = GROUPS.find(g => g.modes.includes(mode)) || GROUPS[0];
+    modeRow.replaceChildren(...group.modes.map(id => {
+      const b = btn(`mode card-${id}`, null, () => { if (setupMode.id !== id) { setMode(id); call('setupMode', id); } }, art(MODE_ART[id], 'card-art', '0 0 160 90'), h('span', '', MODES.find(m => m.id === id).name));
+      b.dataset.id = id;
+      return b;
+    }));
+    setMode(group.modes.includes(mode) ? mode : group.modes[0]);
+    if (setupMode.max > 2 && roster.length < 2) { addPlayer(); renderRoster(); }   // a friend's row is ready to fill in
+    show('setup');
+  }
+  /** Names, colours, speed and walls all stay when the game is switched. */
+  function setMode(id) {
+    setupMode = MODES.find(m => m.id === id);
+    roster = [...roster, ...spare.splice(0)];
+    spare = roster.splice(setupMode.max);
+    while (roster.length < setupMode.min) addPlayer();
+    for (const b of modeRow.children) { const on = b.dataset.id === id; b.classList.toggle('picked', on); b.setAttribute('aria-pressed', on); }
+    setText(setupSub, setupMode.blurb);
+    wallPick.hidden = solo(id); setupPace.show({ solo: solo(id) });
+    renderRoster();
   }
   function start() {
     if (roster.length < setupMode.min) return;
@@ -811,7 +829,7 @@ export function createUI(root, on = {}) {
   const SLIDES = [
     ['Make some room', 'Move chairs and toys away. Stand back until the camera sees you from head to toe.', MODE_ART.party],
     ['Fit the hole!', 'A wall flies at you. Copy the shape, touch the stars, and hold still until it passes.', WALL + person(80, 48, UP, WIDE, WHITE) + `<g fill="#ffd23f"><path transform="translate(48 4) scale(.36)" d="${STAR}"/><path transform="translate(95 4) scale(.36)" d="${STAR}"/></g>`],
-    ['Make it yours', 'Pick a game and a world. Then set the speed, the level and the hole size for each player.', MODE_ART.duo],
+    ['Make it yours', 'Play solo or together, and pick a world. Then choose a game, the speed, the level and the hole size.', MODE_ART.duo],
     ['Handy keys', null, null, h('ul', 'keys', key('P', 'Choose who plays, aim the camera, set the player zone'), key('Space', 'Skip a wait or a wall'), key('Esc', 'Pause, and change the speed or hole size'), key('F', 'Full screen'))],
   ].map(([title, text, picture, extra]) => h('div', 'slide', h('h2', 'title', title), picture && art(picture, 'slide-art', '0 0 160 90'), text && h('p', 'sub', text), extra));
   const dots = h('div', 'dots', ...SLIDES.map(() => h('i')));

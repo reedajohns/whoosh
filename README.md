@@ -48,13 +48,15 @@ An NVIDIA GPU is recommended. On a slower computer, add `--model small` or `--mo
 
 ## Games
 
-| Game | Players | What happens |
-|---|---|---|
-| Party | 1 to 6 | Take turns. The highest score wins. |
-| Double Trouble | 2 | Side by side, one wall, two holes. |
-| Copycat | 2 to 6 | Make a shape, and your friend has to fit it. |
-| How Far? | 1 | Three hearts, and it keeps getting faster. |
-| Impossible | 1 | Every wall is tighter and faster. |
+Choose **Solo** or **Together** on the home screen, then pick a game at the top of the next screen.
+
+| Menu | Game | Players | What happens |
+|---|---|---|---|
+| Solo | How Far? | 1 | Three hearts, and it keeps getting faster. |
+| Solo | Impossible | 1 | Three hearts, and every wall is tighter and faster. |
+| Together | Party | 1 to 6 | Take turns. The highest score wins. |
+| Together | Double Trouble | 2 | Side by side, one wall, two holes. |
+| Together | Copycat | 2 to 6 | Make a shape, and your friend has to fit it. |
 
 There are six worlds with their own music: Game Show, Snowy Night, Candy Land, Outer Space, Hawaiʻi and K-Pop Hunters. You can set the speed, make it quicker each round, and change the level and hole size for each player.
 

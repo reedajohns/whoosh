@@ -54,6 +54,7 @@ export class Game {
     const go = fn => (...a) => { this.audio.unlock(); return fn(...a); };
     return {
       mode: go(id => this.setup(id)),
+      setupMode: go(id => { this.setupFor = id === 'duo' ? 2 : 1; }),
       start: go(cfg => this.start(cfg)),
       pause: go(() => this.setPaused(true)),
       resume: go(() => this.setPaused(false)),
